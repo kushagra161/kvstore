@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sanitize: ["OFF", "ON"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y redis-tools netcat-openbsd
+      - name: Build (warnings are errors)
+        run: |
+          cmake -S . -B build -DSANITIZE=${{ matrix.sanitize }} -DCMAKE_BUILD_TYPE=${{ matrix.sanitize == 'ON' && 'Debug' || 'Release' }}
+          cmake --build build -j
+      - name: Unit tests
+        run: ./build/unit_tests
+      - name: Integration tests with redis-cli
+        run: tests/integration.sh ./build/kvstore
+      - name: Benchmark
+        if: matrix.sanitize == 'OFF'
+        run: |
+          ./build/kvstore --port 6390 --no-aof &
+          sleep 1
+          redis-benchmark -p 6390 -t set,get -n 100000 -c 50 -q
